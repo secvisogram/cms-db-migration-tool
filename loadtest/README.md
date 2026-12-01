@@ -111,6 +111,16 @@ in the full migration the index cost much more, because its cost grows with its 
 The backend's `V1__initial_schema.sql` no longer creates that index, so the last row is what the migration
 costs with the current schema.
 
+With the schema of backend PR #385 (the tool writes the document as `csaf`, a trigger fills `csaf_jsonb`, and the
+database generates the list columns) a separate test inserted 3,000 real advisories (average 205 KB) in one
+transaction into a scratch PostgreSQL 17: 2.3 to 2.5 ms per advisory, against 2.8 to 3.0 ms with the schema before
+it, where the tool derived the columns itself. The advisories table with its TOAST data and indexes grows from
+154 MB to 206 MB, because the document is stored twice. A full migration with this schema took 19 min 8 s (last row of the table below), against 17 min 32 s with the
+schema before it: the advisory pass 284 s against 213 s, the version pass 445 s against 410 s. So the faster
+inserts of the separate test do not show up in the whole run. The two runs were also made on different Docker
+setups (this one in WSL), so a difference of this size should not be over-read. The database of the last run
+is 5.1 GB, of which the advisories table with its TOAST data and indexes is 1.7 GB and the versions 3.3 GB.
+
 Fill in after running. Hardware, CouchDB and PostgreSQL versions: see `docker-compose.yml`.
 
 | Date | Advisories | Documents | Xmx | Page size | Validation | Per-type passes | Total | Peak heap | Result |
@@ -125,6 +135,7 @@ Fill in after running. Hardware, CouchDB and PostgreSQL versions: see `docker-co
 | 2026-10-20 | same, `--dry-run`, no whole-database check of the csaf field | 481,746 | 1g | 500 | 145 s | n/a | n/a | n/a | OK, same accepted counts as before |
 | 2026-10-22 | same, GIN index `idx_advisories_csaf` present (the schema of the backend at that time) | 481,746 | 1g | 500 | 169 s | advisories 469 s, versions 399 s, comments 66 s, document audits 86 s, workflow audits 62 s, comment audits 62 s | 1,316 s (21 min 56 s) | 388 MB | OK, all counts match |
 | 2026-10-22 | same, index dropped before the run (the schema of the backend now) | 481,746 | 1g | 500 | 147 s | advisories 213 s, versions 410 s, comments 64 s, document audits 86 s, workflow audits 65 s, comment audits 63 s | 1,052 s (17 min 32 s) | 380 MB | OK, all counts match |
+| 2026-12-01 | same, schema of backend PR #385 (`csaf` text, trigger, generated columns), Docker in WSL, version `created_at` from the Published audit row | 481,746 | 1g | 500 | 150 s | advisories 284 s, versions 445 s, comments 64 s, document audits 83 s, workflow audits 61 s, comment audits 60 s | 1,148 s (19 min 8 s) | 397 MB | OK, all counts match |
 
 The two runs differ only by the index. It exists on `advisories` only, so the versions (which also carry a
 `csaf` document) do not change: the whole difference of 264 s is the advisory pass, 8.5 ms per advisory.

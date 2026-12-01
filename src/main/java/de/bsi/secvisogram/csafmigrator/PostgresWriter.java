@@ -59,10 +59,9 @@ public class PostgresWriter {
                                 Map<String, Instant> updatedAtById) throws SQLException {
         String sql = """
                 INSERT INTO advisories
-                    (id, workflow_state, owner, csaf, tracking_id, document_title, current_release_date,
-                     versioning_type, last_major_version, tmp_tracking_id, created_at, updated_at)
-                VALUES (?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?, COALESCE(?::timestamptz, now()),
-                        COALESCE(?::timestamptz, now()))
+                    (id, workflow_state, owner, csaf, versioning_type, last_major_version, tmp_tracking_id,
+                     created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE(?::timestamptz, now()), COALESCE(?::timestamptz, now()))
                 """;
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
             int count = 0;
@@ -70,13 +69,13 @@ public class PostgresWriter {
                 ps.setObject(1, uuid(doc));
                 ps.setString(2, text(doc, FieldMappings.Advisory.WORKFLOW_STATE));
                 ps.setString(3, text(doc, FieldMappings.Advisory.OWNER));
-                setCsafAndListColumns(ps, 4, doc);
-                ps.setString(8, text(doc, FieldMappings.Advisory.VERSIONING_TYPE));
-                ps.setString(9, text(doc, FieldMappings.Advisory.LAST_MAJOR_VERSION));
-                ps.setString(10, text(doc, FieldMappings.Advisory.TMP_TRACKING_ID));
+                ps.setString(4, csafText(doc));
+                ps.setString(5, text(doc, FieldMappings.Advisory.VERSIONING_TYPE));
+                ps.setString(6, text(doc, FieldMappings.Advisory.LAST_MAJOR_VERSION));
+                ps.setString(7, text(doc, FieldMappings.Advisory.TMP_TRACKING_ID));
                 String id = doc.path(FieldMappings.ID).asText();
-                ps.setTimestamp(11, timestampOrNull(createdAtById.get(id)));
-                ps.setTimestamp(12, timestampOrNull(updatedAtById.get(id)));
+                ps.setTimestamp(8, timestampOrNull(createdAtById.get(id)));
+                ps.setTimestamp(9, timestampOrNull(updatedAtById.get(id)));
                 ps.addBatch();
                 count++;
             }
@@ -85,12 +84,11 @@ public class PostgresWriter {
         }
     }
 
-    public int insertAdvisoryVersions(List<JsonNode> docs) throws SQLException {
+    public int insertAdvisoryVersions(List<JsonNode> docs, Map<String, Instant> publishedAt) throws SQLException {
         String sql = """
                 INSERT INTO advisory_versions
-                    (id, advisory_id, workflow_state, owner, csaf, tracking_id, document_title,
-                     current_release_date, versioning_type, last_major_version)
-                VALUES (?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?)
+                    (id, advisory_id, workflow_state, owner, csaf, versioning_type, last_major_version, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE(?::timestamptz, now()))
                 """;
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
             int count = 0;
@@ -99,14 +97,35 @@ public class PostgresWriter {
                 ps.setObject(2, uuidOrNull(text(doc, FieldMappings.Advisory.ADVISORY_REFERENCE)));
                 ps.setString(3, text(doc, FieldMappings.Advisory.WORKFLOW_STATE));
                 ps.setString(4, text(doc, FieldMappings.Advisory.OWNER));
-                setCsafAndListColumns(ps, 5, doc);
-                ps.setString(9, text(doc, FieldMappings.Advisory.VERSIONING_TYPE));
-                ps.setString(10, text(doc, FieldMappings.Advisory.LAST_MAJOR_VERSION));
+                ps.setString(5, csafText(doc));
+                ps.setString(6, text(doc, FieldMappings.Advisory.VERSIONING_TYPE));
+                ps.setString(7, text(doc, FieldMappings.Advisory.LAST_MAJOR_VERSION));
+                ps.setTimestamp(8, timestampOrNull(publicationTime(doc, publishedAt)));
                 ps.addBatch();
                 count++;
             }
             ps.executeBatch();
             return count;
+        }
+    }
+
+    /**
+     * When a version was published, for advisory_versions.created_at. The CouchDB version document has no time
+     * of its own, so: the time of the workflow audit row that published this advisory at this tracking version;
+     * else the version's own current_release_date; else null (the column then gets the time of the migration).
+     */
+    private static Instant publicationTime(JsonNode doc, Map<String, Instant> publishedAt) {
+        JsonNode tracking = doc.path(FieldMappings.Advisory.CSAF).path("document").path("tracking");
+        String advisoryId = text(doc, FieldMappings.Advisory.ADVISORY_REFERENCE);
+        Instant audited = publishedAt.get(DocumentValidator.publicationKey(advisoryId, tracking.path("version").asText(null)));
+        if (audited != null) {
+            return audited;
+        }
+        String release = tracking.path("current_release_date").asText(null);
+        try {
+            return release == null || release.isBlank() ? null : Instant.parse(release);
+        } catch (DateTimeParseException e) {
+            return null;
         }
     }
 
@@ -245,35 +264,13 @@ public class PostgresWriter {
     }
 
     /**
-     * Sets the {@code csaf} JSONB column at {@code firstIndex} and the three columns the backend
-     * derives from it, in the order of the INSERT statements above: tracking_id, document_title and
-     * current_release_date. They are redundant copies that the backend's list queries and unique
-     * index rely on, so a migrated row must carry them. Same rules as the backend's
-     * {@code PostgresRepositoryService}: a missing value is NULL, and so is a release date that is
-     * not an ISO-8601 instant.
+     * The CSAF document as JSON text, for the {@code csaf} column, the only document column the backend
+     * writes. The database sets {@code csaf_jsonb} from it with a trigger and generates tracking_id,
+     * document_title, current_release_date and the other list and search columns from that, so none of them
+     * is inserted. The key order of the document is kept.
      */
-    private static void setCsafAndListColumns(PreparedStatement ps, int firstIndex, JsonNode doc) throws SQLException {
-        JsonNode csaf = doc.path(FieldMappings.Advisory.CSAF);
-        ps.setString(firstIndex, csaf.toString());
-        ps.setString(firstIndex + 1, textAt(csaf, "/document/tracking/id"));
-        ps.setString(firstIndex + 2, textAt(csaf, "/document/title"));
-        ps.setTimestamp(firstIndex + 3, releaseDate(textAt(csaf, "/document/tracking/current_release_date")));
-    }
-
-    private static String textAt(JsonNode node, String pointer) {
-        JsonNode value = node.at(pointer);
-        return value.isMissingNode() || value.isNull() ? null : value.asText();
-    }
-
-    private static Timestamp releaseDate(String value) {
-        if (value == null || value.isBlank()) {
-            return null;
-        }
-        try {
-            return Timestamp.from(Instant.parse(value));
-        } catch (DateTimeParseException e) {
-            return null;
-        }
+    private static String csafText(JsonNode doc) {
+        return doc.path(FieldMappings.Advisory.CSAF).toString();
     }
 
     // -- field-extraction helpers --------------------------------------------------------------

@@ -55,12 +55,13 @@ services:
 
   # Step 1: read and validate only, never touches PostgreSQL.
   db-migration-dry-run:
-    image: ${CSAF_MIGRATOR_IMAGE:-ghcr.io/secvisogram/cms-db-migration-tool:1.0.7}
+    image: ${CSAF_MIGRATOR_IMAGE:-ghcr.io/secvisogram/cms-db-migration-tool:1.1.0}
     profiles: ["migrate"]
     restart: "no"
     # The image's entrypoint is "java -jar /app/migrator.jar"; these are its arguments.
     command:
       - --dry-run
+      - --skip-malformed
       - --couchdb-url=http://old-couchdb:5984/${CSAF_COUCHDB_DBNAME:-csaf}
       - --couchdb-user=${CSAF_COUCHDB_USER:-admin}
       - --couchdb-password=${CSAF_COUCHDB_PASSWORD:-admin}
@@ -76,7 +77,7 @@ services:
   # one that backend expects. Set CSAF_BACKEND_IMAGE if the backend's compose file uses another tag.
   # The real migration waits for it. Its output is not shown by "run": use "docker compose logs schema-init".
   schema-init:
-    image: ${CSAF_BACKEND_IMAGE:-ghcr.io/secvisogram/csaf-cms-backend:2.0.0-RC1}
+    image: ${CSAF_BACKEND_IMAGE:-ghcr.io/secvisogram/csaf-cms-backend:2.0.0-RC2}
     profiles: ["migrate"]
     restart: "no"
     # Lets "host.docker.internal" resolve on Linux too (Docker Desktop provides it already).
@@ -98,7 +99,7 @@ services:
   # Extra options can be appended, e.g. "docker compose run --rm db-migration --skip-malformed".
   # Both steps accept "--page-size=N" (documents read from CouchDB per request, default 500).
   db-migration:
-    image: ${CSAF_MIGRATOR_IMAGE:-ghcr.io/secvisogram/cms-db-migration-tool:1.0.7}
+    image: ${CSAF_MIGRATOR_IMAGE:-ghcr.io/secvisogram/cms-db-migration-tool:1.1.0}
     profiles: ["migrate"]
     restart: "no"
     # Lets "host.docker.internal" resolve on Linux too (Docker Desktop provides it already).

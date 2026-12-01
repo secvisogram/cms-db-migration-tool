@@ -67,6 +67,7 @@ public final class Migrator {
         checkDuplicateTrackingIds(validator.advisoryTrackingIds(), report);
         boolean duplicates = report.errorCount() > errorsBeforeDuplicateCheck;
         if (duplicates || (malformed && !config.skipMalformed)) {
+            report.markAborted(duplicates, malformed);
             return report;
         }
         if (config.dryRun) {
@@ -82,6 +83,7 @@ public final class Migrator {
         Map<String, Instant> advisoryCreatedAt = validator.advisoryCreatedAt();
         Map<String, Instant> advisoryUpdatedAt = validator.advisoryUpdatedAt();
         Map<String, Instant> commentCreatedAt = validator.commentCreatedAt();
+        Map<String, Instant> versionPublishedAt = validator.versionPublishedAt();
         try (Connection connection = DriverManager.getConnection(config.pgUrl, connectionProperties(config))) {
             connection.setAutoCommit(false);
             PostgresWriter writer = new PostgresWriter(connection);
@@ -114,7 +116,8 @@ public final class Migrator {
                         if (batch.isEmpty()) {
                             return;
                         }
-                        inserted[0] += insert(writer, type, batch, advisoryCreatedAt, advisoryUpdatedAt, commentCreatedAt);
+                        inserted[0] += insert(writer, type, batch, advisoryCreatedAt, advisoryUpdatedAt, commentCreatedAt,
+                                versionPublishedAt);
                         progress.advance(batch.size());
                         if (type == ObjectType.Comment) {
                             for (JsonNode doc : batch) {
@@ -244,11 +247,11 @@ public final class Migrator {
 
     private static int insert(PostgresWriter writer, ObjectType type, List<JsonNode> docs,
                               Map<String, Instant> advisoryCreatedAt, Map<String, Instant> advisoryUpdatedAt,
-                              Map<String, Instant> commentCreatedAt)
+                              Map<String, Instant> commentCreatedAt, Map<String, Instant> versionPublishedAt)
             throws SQLException {
         return switch (type) {
             case Advisory -> writer.insertAdvisories(docs, advisoryCreatedAt, advisoryUpdatedAt);
-            case AdvisoryVersion -> writer.insertAdvisoryVersions(docs);
+            case AdvisoryVersion -> writer.insertAdvisoryVersions(docs, versionPublishedAt);
             case Comment -> writer.insertComments(docs, commentCreatedAt);
             case AuditTrailDocument -> writer.insertAuditTrailDocuments(docs);
             case AuditTrailWorkflow -> writer.insertAuditTrailWorkflows(docs);

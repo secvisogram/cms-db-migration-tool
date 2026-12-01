@@ -44,6 +44,8 @@ public final class DocumentValidator {
     /** Latest audit-trail time per advisory (document and workflow audits). */
     private final Map<String, Instant> latestByAdvisory = new HashMap<>();
     private final Map<String, Instant> earliestByComment = new HashMap<>();
+    /** Earliest time a workflow audit row moved an advisory to Published, per advisory and document version. */
+    private final Map<String, Instant> publishedAt = new HashMap<>();
     private final Map<String, Integer> sourceCounts = new LinkedHashMap<>();
     private final Map<String, List<Light>> lights = new LinkedHashMap<>();
     private int documentCount;
@@ -124,6 +126,11 @@ public final class DocumentValidator {
                 Instant time = auditTime(doc);
                 earliestByAdvisory.merge(advisoryId, time, DocumentValidator::earlier);
                 latestByAdvisory.merge(advisoryId, time, DocumentValidator::later);
+                if (type == ObjectType.AuditTrailWorkflow
+                        && "Published".equals(doc.path(FieldMappings.AdvisoryAuditTrail.NEW_WORKFLOW_STATE).asText(null))) {
+                    publishedAt.merge(publicationKey(advisoryId, doc.path(FieldMappings.AdvisoryAuditTrail.DOC_VERSION).asText(null)),
+                            time, DocumentValidator::earlier);
+                }
             }
             case CommentAuditTrail -> earliestByComment.merge(
                     doc.path(FieldMappings.CommentAuditTrail.COMMENT_ID).asText(), auditTime(doc), DocumentValidator::earlier);
@@ -152,6 +159,19 @@ public final class DocumentValidator {
     /** Latest audit time per advisory id; an advisory without audit rows has no entry. */
     public Map<String, Instant> advisoryUpdatedAt() {
         return Collections.unmodifiableMap(latestByAdvisory);
+    }
+
+    /**
+     * When each published version of an advisory was published: the time of the workflow audit row that moved the
+     * advisory to Published, per {@link #publicationKey}. A version without such a row has no entry.
+     */
+    public Map<String, Instant> versionPublishedAt() {
+        return Collections.unmodifiableMap(publishedAt);
+    }
+
+    /** Key of {@link #versionPublishedAt}: the advisory id and the document version (tracking version) published. */
+    public static String publicationKey(String advisoryId, String documentVersion) {
+        return advisoryId + '|' + documentVersion;
     }
 
     /** Earliest audit time per comment id; a comment without audit rows has no entry. */

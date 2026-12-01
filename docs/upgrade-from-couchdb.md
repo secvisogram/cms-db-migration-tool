@@ -4,9 +4,8 @@
 > `v2.0.0` and the backend image tag `2.0.0` exist only after that release.
 
 Releases **1.1.x and older** of `csaf-cms-backend` store their data in
-CouchDB. Starting with **2.0.0** the backend uses PostgreSQL. The REST API is
-unchanged, but the **existing data has to be moved once**, with this tool. Nothing
-to keep? Install fresh, no migration needed.
+CouchDB. Starting with **2.0.0** the backend uses PostgreSQL, so the **existing data has to be moved once**, with this tool.
+Nothing to keep? Install fresh, no migration needed.
 
 This guide assumes you run the stack from the `docker/` folder of a clone of
 [csaf-cms-backend](https://github.com/secvisogram/csaf-cms-backend). For your own
@@ -32,9 +31,9 @@ not migrated.
 
 | Item | Notes |
 |---|---|
-| Downtime window | The old backend must be stopped while the data is copied. For typical data sizes the migration itself takes seconds to minutes (a load test with 481,746 documents took about 22 minutes). |
+| Downtime window | The old backend must be stopped while the data is copied. For typical data sizes the migration itself takes seconds to minutes (a load test with 481,746 documents took about 19 minutes). |
 | This repository | Only the migration compose file ([`compose.yaml`](../compose.yaml)) and [`.env.example`](../.env.example) are needed. Clone it, or download the two files into a new, empty folder (not the backend's folder). Below, this folder is called "this repository's folder". |
-| Docker | The new backend stack (backend compose file) runs PostgreSQL. The migration compose file starts a temporary CouchDB on a copy of your old data and runs the tool as a container (`ghcr.io/secvisogram/cms-db-migration-tool:1.0.7`). No Java needed. |
+| Docker | The new backend stack (backend compose file) runs PostgreSQL. The migration compose file starts a temporary CouchDB on a copy of your old data and runs the tool as a container (`ghcr.io/secvisogram/cms-db-migration-tool:1.1.0`). No Java needed. |
 | Disk space | A temporary second copy of the old CouchDB data, plus the new PostgreSQL volume. |
 
 ## 2 Configuration
@@ -51,7 +50,7 @@ migration is verified.**
 | migration `.env` | `CSAF_COUCHDB_DATA_DIR`, `CSAF_COUCHDB_USER`, `CSAF_COUCHDB_PASSWORD`, `CSAF_COUCHDB_DBNAME` | opening your copy of the old data (defaults `admin` / `admin` / `csaf`) |
 | migration `.env` | `CSAF_DB_PORT`, `CSAF_DB_NAME`, `CSAF_DB_USER`, `CSAF_DB_PASSWORD` | the target database; use the same values as in the backend's `docker/.env` |
 | migration `.env` | `CSAF_DB_HOST` | leave it at `host.docker.internal`. **Do not copy it from the backend's `docker/.env`**, where it is `cms-db`: that name only exists inside the backend's own compose network, so the migration cannot reach it. |
-| migration `.env` | `CSAF_BACKEND_IMAGE` | optional, defaults to `ghcr.io/secvisogram/csaf-cms-backend:2.0.0-RC1`. Set it only if `backend-cms` in the backend compose file uses another image: it must be exactly that image. It is used only to create the database schema (see 3.4). |
+| migration `.env` | `CSAF_BACKEND_IMAGE` | optional, defaults to `ghcr.io/secvisogram/csaf-cms-backend:2.0.0-RC2`. Set it only if `backend-cms` in the backend compose file uses another image: it must be exactly that image. It is used only to create the database schema (see 3.4). |
 
 `CSAF_DB_HOST` defaults to `host.docker.internal`, which reaches the PostgreSQL port
 that the backend compose file publishes on the host (`CSAF_DB_PORT`). That is why it
@@ -196,7 +195,7 @@ opens them, so never point it at your only backup), then follow the
 | `password authentication failed` or connection refused on the real run | Another PostgreSQL listens on the same host port, or `CSAF_DB_HOST` / `CSAF_DB_PORT` is wrong. Check that the backend stack's `cms-db` is up and publishes `CSAF_DB_PORT`. |
 | `host.docker.internal` does not resolve | Only possible on a Docker without `host-gateway` support (Docker older than 20.10). Set `CSAF_DB_HOST` to an address of the host. |
 | `service "schema-init" didn't complete successfully` | The schema could not be created. Read why with `docker compose logs schema-init`. `FATAL: password authentication failed`: wrong `CSAF_DB_USER` or `CSAF_DB_PASSWORD`, or another PostgreSQL answers on that port. `Unable to obtain connection from database: The connection attempt failed`: PostgreSQL is not running or not reachable, or `CSAF_DB_HOST` or `CSAF_DB_PORT` is wrong. A typical mistake is `CSAF_DB_HOST=cms-db`, copied from the backend's `docker/.env`: in the migration `.env` it must be `host.docker.internal`. `Migration checksum mismatch for migration version 1` or `Found non-empty schema(s) "public" but no schema history table`: the database was not created by this backend release's Flyway migration (for example by an older version of it). Use a fresh, empty database, see the next row. The migration does not start in any of these cases. |
-| Backend fails at startup with a Flyway checksum or "non-empty schema" error | The database was not created by this backend's Flyway migrations. A frequent reason is that the image of `schema-init` (default or `CSAF_BACKEND_IMAGE` in the migration `.env`) is not the image of `backend-cms` in the backend compose file (for example an older pre-release tag): the schema was then created by the other image, and the checksums differ (`Applied to database` against `Resolved locally`). Compare `docker compose config \| grep image` in both folders; the two images must be identical. Fix the value, then use a fresh, empty database (remove the `cms-db-data` volume of the new stack only, **not** the Keycloak volume), run the migration again and start the stack. |
+| Backend fails at startup with a Flyway checksum or "non-empty schema" error | The database was not created by this backend's Flyway migrations. A frequent reason is that the image of `schema-init` (default or `CSAF_BACKEND_IMAGE` in the migration `.env`) is not the image of `backend-cms` in the backend compose file (for example an older pre-release tag): the schema was then created by the other image, and the checksums differ (`Applied to database` against `Resolved locally`). Compare `docker compose config \| grep image` in both folders; the two images must be identical. Fix the value, then use a fresh, empty database (remove the `cms-db-data` volume of the new stack only, **not** the Keycloak volume), run the migration again and start the stack. The same applies to a database that an earlier pre-release (`2.0.0-RC1`) created: its schema differs from the one of `2.0.0-RC2`, so it must be recreated too. |
 | Backend log shows connection attempts to CouchDB (`:5984`) | The old backend image is still in use. Check the image tag and rebuild or pull. |
 | The tool runs out of memory | Documents are streamed, so memory depends on the document count, not their size. Use a smaller page size, for example `--page-size=100`, or raise the heap with `-e JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=85`. |
 

@@ -41,7 +41,7 @@ public class CouchDbClient {
     /** The fields the validation pass needs, so it never has to download the large csaf documents. */
     static final List<String> PROJECTED_FIELDS = List.of("_id", "type", "workflowState", "owner", "versioningType",
             "advisoryReference", "commentText", "advisoryId", "answerTo", "createdAt", "user", "changeType",
-            "commentId", "count", "csaf.document.tracking.id", "csaf.document.title");
+            "commentId", "count", "newState", "docVersion", "csaf.document.tracking.id", "csaf.document.title");
 
     private final HttpClient httpClient = HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).build();
     private final ObjectMapper objectMapper = new ObjectMapper();

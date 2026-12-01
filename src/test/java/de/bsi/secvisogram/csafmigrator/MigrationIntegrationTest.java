@@ -120,10 +120,10 @@ class MigrationIntegrationTest {
                 assertNull(rs.getString(1));
             }
 
-            // csaf JSONB round-trips: tracking id extracted via the same path the app queries by.
+            // the trigger fills csaf_jsonb from the written csaf text: tracking id extracted via the same path the app queries by.
             try (Statement stmt = conn.createStatement();
                  ResultSet rs = stmt.executeQuery(
-                         "SELECT csaf->'document'->'tracking'->>'id' FROM advisories WHERE id = '" + ADVISORY_ID + "'")) {
+                         "SELECT csaf_jsonb->'document'->'tracking'->>'id' FROM advisories WHERE id = '" + ADVISORY_ID + "'")) {
                 assertEquals(true, rs.next());
                 assertEquals("TEST-001", rs.getString(1));
             }
@@ -248,6 +248,48 @@ class MigrationIntegrationTest {
         // Both versions are rejected (no csaf; advisory missing), and so is the comment on a rejected advisory.
         assertEquals(0, projected.insertedCounts().getOrDefault("AdvisoryVersion", 0).intValue());
         assertEquals(0, projected.insertedCounts().getOrDefault("Comment", 0).intValue());
+    }
+
+    @Test
+    void advisoryVersionCreatedAtIsThePublicationTimeNotTheImportTime() throws Exception {
+        String database = "csaf_version_time";
+        createCouchDbDatabase(database);
+        String advisory = "aaaaaaaa-1111-1111-1111-aaaaaaaaaaaa";
+        String fields = "\"workflowState\": \"Published\", \"owner\": \"u\", \"versioningType\": \"Semantic\"";
+        putDoc(database, advisory, "{\"type\": \"Advisory\", " + fields
+                + ", \"csaf\": {\"document\": {\"tracking\": {\"id\": \"V-1\", \"version\": \"3.0.0\"}}}}");
+        // published at 1.0.0: the workflow audit row says when; its release date is only the fallback
+        String v1 = "bbbbbbbb-1111-1111-1111-bbbbbbbbbbbb";
+        // published at 2.0.0: no audit row, so the version's own release date counts
+        String v2 = "bbbbbbbb-2222-2222-2222-bbbbbbbbbbbb";
+        // neither an audit row nor a release date: the import time is all that is left
+        String v3 = "bbbbbbbb-3333-3333-3333-bbbbbbbbbbbb";
+        String reference = "\"advisoryReference\": \"" + advisory + "\", ";
+        putDoc(database, v1, "{\"type\": \"AdvisoryVersion\", " + reference + fields + ", \"csaf\": {\"document\": {"
+                + "\"tracking\": {\"id\": \"V-1\", \"version\": \"1.0.0\", \"current_release_date\": \"2026-03-01T10:00:00Z\"}}}}");
+        putDoc(database, v2, "{\"type\": \"AdvisoryVersion\", " + reference + fields + ", \"csaf\": {\"document\": {"
+                + "\"tracking\": {\"id\": \"V-1\", \"version\": \"2.0.0\", \"current_release_date\": \"2026-04-01T10:00:00Z\"}}}}");
+        putDoc(database, v3, "{\"type\": \"AdvisoryVersion\", " + reference + fields + ", \"csaf\": {\"document\": {"
+                + "\"tracking\": {\"id\": \"V-1\", \"version\": \"2.5.0\"}}}}");
+        // A workflow change to Published at another version must not be taken for the one of v1.
+        putDoc(database, "cccccccc-1111-1111-1111-cccccccccccc", "{\"type\": \"AuditTrailWorkflow\", \"advisoryId\": \""
+                + advisory + "\", \"createdAt\": \"2026-03-05T08:00:00Z\", \"user\": \"u\", \"changeType\": \"StateChanged\", "
+                + "\"oldState\": \"RfPublication\", \"newState\": \"Published\", \"oldDocVersion\": \"1.0.0\", \"docVersion\": \"1.0.0\"}");
+        putDoc(database, "cccccccc-2222-2222-2222-cccccccccccc", "{\"type\": \"AuditTrailWorkflow\", \"advisoryId\": \""
+                + advisory + "\", \"createdAt\": \"2026-06-01T08:00:00Z\", \"user\": \"u\", \"changeType\": \"StateChanged\", "
+                + "\"oldState\": \"Published\", \"newState\": \"Draft\", \"oldDocVersion\": \"2.0.0\", \"docVersion\": \"2.0.0\"}");
+
+        String url = "http://" + couchDb.getHost() + ":" + couchDb.getMappedPort(COUCHDB_PORT) + "/" + database;
+        for (boolean fullRead : new boolean[]{false, true}) {
+            Migrator.migrate(new MigrationConfig(url, COUCHDB_USER, COUCHDB_PASSWORD, postgres.getJdbcUrl(),
+                    postgres.getUsername(), postgres.getPassword(), false, false, 2, fullRead));
+            try (Connection conn = DriverManager.getConnection(postgres.getJdbcUrl(), postgres.getUsername(),
+                    postgres.getPassword())) {
+                assertEquals("2026-03-05", createdAtDate(conn, "advisory_versions", v1));
+                assertEquals("2026-04-01", createdAtDate(conn, "advisory_versions", v2));
+                assertEquals(true, createdRecently(conn, "advisory_versions", v3));
+            }
+        }
     }
 
     @Test
