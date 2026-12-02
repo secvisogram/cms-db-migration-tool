@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -72,10 +73,10 @@ class DocumentValidatorTest {
         byType.values().forEach(docs -> docs.forEach(validator::accept));
         validator.finish();
 
-        assertEquals(java.time.Instant.parse("2026-01-02T08:30:00Z"), validator.advisoryCreatedAt().get(ADV));
+        assertEquals(Instant.parse("2026-01-02T08:30:00Z"), validator.advisoryCreatedAt().get(ADV));
         // updated_at: the latest valid audit row of the advisory, document and workflow audits together.
-        assertEquals(java.time.Instant.parse("2026-01-09T10:00:00Z"), validator.advisoryUpdatedAt().get(ADV));
-        assertEquals(java.time.Instant.parse("2026-02-01T12:00:00Z"), validator.commentCreatedAt().get(C1));
+        assertEquals(Instant.parse("2026-01-09T10:00:00Z"), validator.advisoryUpdatedAt().get(ADV));
+        assertEquals(Instant.parse("2026-02-01T12:00:00Z"), validator.commentCreatedAt().get(C1));
         // Without audit rows there is no entry, so the database default (import time) applies.
         assertFalse(validator.advisoryCreatedAt().containsKey(adv2));
         assertFalse(validator.advisoryUpdatedAt().containsKey(adv2));
@@ -83,9 +84,45 @@ class DocumentValidatorTest {
     }
 
     private static String audit(String type, String id, String parentField, String parentId, String createdAt) {
+        return audit(type, id, parentField, parentId, createdAt, "u");
+    }
+
+    private static String audit(String type, String id, String parentField, String parentId, String createdAt,
+                                String user) {
         return """
-                {"_id": "%s", "type": "%s", "%s": "%s", "createdAt": "%s", "user": "u", "changeType": "Update"}
-                """.formatted(id, type, parentField, parentId, createdAt);
+                {"_id": "%s", "type": "%s", "%s": "%s", "createdAt": "%s", "user": "%s", "changeType": "Update"}
+                """.formatted(id, type, parentField, parentId, createdAt, user);
+    }
+
+    @Test
+    void updatedByIsTheUserOfTheNewestAuditRowAndAWorkflowRowWinsATie() throws Exception {
+        String tied = "77777777-7777-7777-7777-777777777777";
+        String untied = "88888888-8888-8888-8888-888888888888";
+        String none = "99999999-9999-9999-9999-999999999999";
+        add("Advisory", advisory(ADV, ""));
+        add("Advisory", advisory(tied, ""));
+        add("Advisory", advisory(untied, ""));
+        add("Advisory", advisory(none, ""));
+        // newest row by time, whatever the kind and the order
+        add("AuditTrailWorkflow", audit("AuditTrailWorkflow", "aaaaaaaa-0000-0000-0000-000000000001", "advisoryId", ADV, "2026-03-01T10:00:00Z", "newest"));
+        add("AuditTrailDocument", audit("AuditTrailDocument", "aaaaaaaa-0000-0000-0000-000000000002", "advisoryId", ADV, "2026-02-01T10:00:00Z", "older"));
+        // same time: the workflow row wins, in either reading order
+        add("AuditTrailDocument", audit("AuditTrailDocument", "aaaaaaaa-0000-0000-0000-000000000003", "advisoryId", tied, "2026-03-01T10:00:00Z", "editor"));
+        add("AuditTrailWorkflow", audit("AuditTrailWorkflow", "aaaaaaaa-0000-0000-0000-000000000004", "advisoryId", tied, "2026-03-01T10:00:00Z", "approver"));
+        add("AuditTrailWorkflow", audit("AuditTrailWorkflow", "aaaaaaaa-0000-0000-0000-000000000005", "advisoryId", untied, "2026-03-01T10:00:00Z", "approver"));
+        add("AuditTrailDocument", audit("AuditTrailDocument", "aaaaaaaa-0000-0000-0000-000000000006", "advisoryId", untied, "2026-03-01T10:00:00Z", "editor"));
+
+        MigrationReport report = new MigrationReport();
+        DocumentValidator validator = new DocumentValidator(report);
+        byType.values().forEach(docs -> docs.forEach(validator::accept));
+        validator.finish();
+
+        assertEquals("newest", validator.advisoryUpdatedBy().get(ADV));
+        assertEquals(Instant.parse("2026-03-01T10:00:00Z"), validator.advisoryUpdatedAt().get(ADV));
+        assertEquals("approver", validator.advisoryUpdatedBy().get(tied));
+        assertEquals("approver", validator.advisoryUpdatedBy().get(untied));
+        // Without audit rows there is no entry: the writer then takes the owner.
+        assertFalse(validator.advisoryUpdatedBy().containsKey(none));
     }
 
     @Test

@@ -82,6 +82,7 @@ public final class Migrator {
         System.out.println("Phase 2 of 2: writing to PostgreSQL.");
         Map<String, Instant> advisoryCreatedAt = validator.advisoryCreatedAt();
         Map<String, Instant> advisoryUpdatedAt = validator.advisoryUpdatedAt();
+        Map<String, String> advisoryUpdatedBy = validator.advisoryUpdatedBy();
         Map<String, Instant> commentCreatedAt = validator.commentCreatedAt();
         Map<String, Instant> versionPublishedAt = validator.versionPublishedAt();
         try (Connection connection = DriverManager.getConnection(config.pgUrl, connectionProperties(config))) {
@@ -116,8 +117,8 @@ public final class Migrator {
                         if (batch.isEmpty()) {
                             return;
                         }
-                        inserted[0] += insert(writer, type, batch, advisoryCreatedAt, advisoryUpdatedAt, commentCreatedAt,
-                                versionPublishedAt);
+                        inserted[0] += insert(writer, type, batch, advisoryCreatedAt, advisoryUpdatedAt, advisoryUpdatedBy,
+                                commentCreatedAt, versionPublishedAt);
                         progress.advance(batch.size());
                         if (type == ObjectType.Comment) {
                             for (JsonNode doc : batch) {
@@ -247,10 +248,11 @@ public final class Migrator {
 
     private static int insert(PostgresWriter writer, ObjectType type, List<JsonNode> docs,
                               Map<String, Instant> advisoryCreatedAt, Map<String, Instant> advisoryUpdatedAt,
-                              Map<String, Instant> commentCreatedAt, Map<String, Instant> versionPublishedAt)
+                              Map<String, String> advisoryUpdatedBy, Map<String, Instant> commentCreatedAt,
+                              Map<String, Instant> versionPublishedAt)
             throws SQLException {
         return switch (type) {
-            case Advisory -> writer.insertAdvisories(docs, advisoryCreatedAt, advisoryUpdatedAt);
+            case Advisory -> writer.insertAdvisories(docs, advisoryCreatedAt, advisoryUpdatedAt, advisoryUpdatedBy);
             case AdvisoryVersion -> writer.insertAdvisoryVersions(docs, versionPublishedAt);
             case Comment -> writer.insertComments(docs, commentCreatedAt);
             case AuditTrailDocument -> writer.insertAuditTrailDocuments(docs);

@@ -1,6 +1,7 @@
 package de.bsi.secvisogram.csafmigrator;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.testcontainers.containers.GenericContainer;
@@ -23,6 +24,8 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -137,6 +140,8 @@ class MigrationIntegrationTest {
             assertEquals("2026-01-01", createdAtDate(conn, "advisories", ADVISORY_ID));
             // updated_at from the latest audit-trail row of the advisory (the workflow change).
             assertEquals("2026-01-02", dateOf(conn, "advisories", "updated_at", ADVISORY_ID));
+            // updated_by: the user of that same row (the workflow change), not the owner of the advisory.
+            assertEquals("approver", textOf(conn, "advisories", "updated_by", ADVISORY_ID));
             assertEquals("2026-01-03", createdAtDate(conn, "comments", COMMENT_ID));
             assertNotEquals("2026-01-03", createdAtDate(conn, "comments", ANSWER_ID));
             // Without audit rows (this comment, and every advisory version) created_at is the import time.
@@ -193,7 +198,7 @@ class MigrationIntegrationTest {
         client.forEachProjectedDocument(docs::add);
 
         assertEquals(9, docs.size());
-        assertEquals(9, docs.stream().map(d -> d.path("_id").asText()).collect(java.util.stream.Collectors.toSet()).size());
+        assertEquals(9, docs.stream().map(d -> d.path("_id").asText()).collect(Collectors.toSet()).size());
         JsonNode advisory = docs.stream().filter(d -> d.path("_id").asText().equals(ADVISORY_ID)).findFirst().orElseThrow();
         assertEquals("TEST-001", advisory.path("csaf").path("document").path("tracking").path("id").asText());
         // Only the tracking id and the title come with the projection, not the rest of the csaf body.
@@ -201,7 +206,7 @@ class MigrationIntegrationTest {
         assertEquals(2, advisory.path("csaf").path("document").size(), "the csaf body must not be downloaded");
 
         // Of these three, only the advisory and its version have a csaf object; the comment has none.
-        assertEquals(java.util.Set.of(ADVISORY_ID, ADVISORY_VERSION_ID),
+        assertEquals(Set.of(ADVISORY_ID, ADVISORY_VERSION_ID),
                 client.findIdsWithCsafObject(List.of(ADVISORY_ID, ADVISORY_VERSION_ID, COMMENT_ID)));
     }
 
@@ -275,8 +280,12 @@ class MigrationIntegrationTest {
         putDoc(database, "cccccccc-1111-1111-1111-cccccccccccc", "{\"type\": \"AuditTrailWorkflow\", \"advisoryId\": \""
                 + advisory + "\", \"createdAt\": \"2026-03-05T08:00:00Z\", \"user\": \"u\", \"changeType\": \"StateChanged\", "
                 + "\"oldState\": \"RfPublication\", \"newState\": \"Published\", \"oldDocVersion\": \"1.0.0\", \"docVersion\": \"1.0.0\"}");
+        // an advisory without any audit row: updated_by falls back to its owner
+        String lonely = "dddddddd-1111-1111-1111-dddddddddddd";
+        putDoc(database, lonely, "{\"type\": \"Advisory\", \"workflowState\": \"Draft\", \"owner\": \"lonely-owner\", "
+                + "\"versioningType\": \"Semantic\", \"csaf\": {\"document\": {\"tracking\": {\"id\": \"V-2\"}}}}");
         putDoc(database, "cccccccc-2222-2222-2222-cccccccccccc", "{\"type\": \"AuditTrailWorkflow\", \"advisoryId\": \""
-                + advisory + "\", \"createdAt\": \"2026-06-01T08:00:00Z\", \"user\": \"u\", \"changeType\": \"StateChanged\", "
+                + advisory + "\", \"createdAt\": \"2026-06-01T08:00:00Z\", \"user\": \"auditor\", \"changeType\": \"StateChanged\", "
                 + "\"oldState\": \"Published\", \"newState\": \"Draft\", \"oldDocVersion\": \"2.0.0\", \"docVersion\": \"2.0.0\"}");
 
         String url = "http://" + couchDb.getHost() + ":" + couchDb.getMappedPort(COUCHDB_PORT) + "/" + database;
@@ -288,6 +297,9 @@ class MigrationIntegrationTest {
                 assertEquals("2026-03-05", createdAtDate(conn, "advisory_versions", v1));
                 assertEquals("2026-04-01", createdAtDate(conn, "advisory_versions", v2));
                 assertEquals(true, createdRecently(conn, "advisory_versions", v3));
+                // the newest audit row of the advisory (2026-06-01) was written by "auditor", not by its owner "u"
+                assertEquals("auditor", textOf(conn, "advisories", "updated_by", advisory));
+                assertEquals("lonely-owner", textOf(conn, "advisories", "updated_by", lonely));
             }
         }
     }
@@ -359,6 +371,14 @@ class MigrationIntegrationTest {
 
     private static String createdAtDate(Connection conn, String table, String id) throws Exception {
         return dateOf(conn, table, "created_at", id);
+    }
+
+    private static String textOf(Connection conn, String table, String column, String id) throws Exception {
+        try (Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery("SELECT " + column + " FROM " + table + " WHERE id = '" + id + "'")) {
+            assertEquals(true, rs.next());
+            return rs.getString(1);
+        }
     }
 
     private static String dateOf(Connection conn, String table, String column, String id) throws Exception {
@@ -454,7 +474,7 @@ class MigrationIntegrationTest {
                   "type": "AuditTrailWorkflow",
                   "advisoryId": "%s",
                   "createdAt": "2026-01-02T00:00:00Z",
-                  "user": "test-user",
+                  "user": "approver",
                   "changeType": "StateChanged",
                   "oldState": "Draft",
                   "newState": "Review",
@@ -495,7 +515,7 @@ class MigrationIntegrationTest {
         if (response.statusCode() != 201) {
             throw new IllegalStateException("Failed to seed doc " + id + ": " + response.statusCode() + " " + response.body());
         }
-        return new com.fasterxml.jackson.databind.ObjectMapper().readTree(response.body()).path("rev").asText();
+        return new ObjectMapper().readTree(response.body()).path("rev").asText();
     }
 
     private static void deleteDoc(String database, String id, String revision) throws Exception {

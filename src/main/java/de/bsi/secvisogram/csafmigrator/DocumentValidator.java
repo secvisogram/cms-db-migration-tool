@@ -34,6 +34,10 @@ public final class DocumentValidator {
     private record Light(String id, String ref, String answerTo, String trackingId) {
     }
 
+    /** The newest audit row of an advisory so far: its time, its user (null if it has none) and its kind. */
+    private record LatestAudit(Instant time, String user, boolean workflow) {
+    }
+
     private final MigrationReport report;
     /** True when documents come as a projection without their csaf field (see CouchDbClient#forEachProjectedDocument). */
     private final boolean projected;
@@ -41,8 +45,8 @@ public final class DocumentValidator {
     private Set<String> checkedCsafObjects = Set.of();
     /** Earliest audit-trail time per advisory (document and workflow audits) and per comment. */
     private final Map<String, Instant> earliestByAdvisory = new HashMap<>();
-    /** Latest audit-trail time per advisory (document and workflow audits). */
-    private final Map<String, Instant> latestByAdvisory = new HashMap<>();
+    /** Newest audit-trail row per advisory (document and workflow audits). */
+    private final Map<String, LatestAudit> latestAudit = new HashMap<>();
     private final Map<String, Instant> earliestByComment = new HashMap<>();
     /** Earliest time a workflow audit row moved an advisory to Published, per advisory and document version. */
     private final Map<String, Instant> publishedAt = new HashMap<>();
@@ -125,7 +129,8 @@ public final class DocumentValidator {
                 String advisoryId = doc.path(FieldMappings.AdvisoryAuditTrail.ADVISORY_ID).asText();
                 Instant time = auditTime(doc);
                 earliestByAdvisory.merge(advisoryId, time, DocumentValidator::earlier);
-                latestByAdvisory.merge(advisoryId, time, DocumentValidator::later);
+                latestAudit.merge(advisoryId, new LatestAudit(time, auditUser(doc), type == ObjectType.AuditTrailWorkflow),
+                        DocumentValidator::newer);
                 if (type == ObjectType.AuditTrailWorkflow
                         && "Published".equals(doc.path(FieldMappings.AdvisoryAuditTrail.NEW_WORKFLOW_STATE).asText(null))) {
                     publishedAt.merge(publicationKey(advisoryId, doc.path(FieldMappings.AdvisoryAuditTrail.DOC_VERSION).asText(null)),
@@ -147,8 +152,24 @@ public final class DocumentValidator {
         return a.isBefore(b) ? a : b;
     }
 
-    private static Instant later(Instant a, Instant b) {
-        return a.isAfter(b) ? a : b;
+    private static String auditUser(JsonNode doc) {
+        String user = doc.path(FieldMappings.AuditTrailCommon.USER).asText(null);
+        return user == null || user.isBlank() ? null : user;
+    }
+
+    /**
+     * The newer of two audit rows of one advisory. At the same time a workflow row wins over a document row (a
+     * state change is the last step of an edit-and-submit sequence); two rows of one kind at the same time are
+     * decided by the user name, so the result does not depend on the order the rows were read in.
+     */
+    private static LatestAudit newer(LatestAudit a, LatestAudit b) {
+        if (!a.time().equals(b.time())) {
+            return b.time().isAfter(a.time()) ? b : a;
+        }
+        if (a.workflow() != b.workflow()) {
+            return a.workflow() ? a : b;
+        }
+        return String.valueOf(b.user()).compareTo(String.valueOf(a.user())) < 0 ? b : a;
     }
 
     /** Earliest audit time per advisory id; an advisory without audit rows has no entry. */
@@ -156,9 +177,25 @@ public final class DocumentValidator {
         return Collections.unmodifiableMap(earliestByAdvisory);
     }
 
-    /** Latest audit time per advisory id; an advisory without audit rows has no entry. */
+    /** Time of the newest audit row per advisory id; an advisory without audit rows has no entry. */
     public Map<String, Instant> advisoryUpdatedAt() {
-        return Collections.unmodifiableMap(latestByAdvisory);
+        Map<String, Instant> times = new HashMap<>();
+        latestAudit.forEach((advisoryId, audit) -> times.put(advisoryId, audit.time()));
+        return Collections.unmodifiableMap(times);
+    }
+
+    /**
+     * User of the newest audit row per advisory id (the same row as {@link #advisoryUpdatedAt()}), for
+     * advisories.updated_by. An advisory without audit rows, or whose newest row has no user, has no entry.
+     */
+    public Map<String, String> advisoryUpdatedBy() {
+        Map<String, String> users = new HashMap<>();
+        latestAudit.forEach((advisoryId, audit) -> {
+            if (audit.user() != null) {
+                users.put(advisoryId, audit.user());
+            }
+        });
+        return Collections.unmodifiableMap(users);
     }
 
     /**

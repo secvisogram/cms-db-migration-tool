@@ -54,21 +54,25 @@ public class PostgresWriter {
      *                      an advisory without an entry gets the column default (the import time)
      * @param updatedAtById latest audit time per advisory id, see {@link DocumentValidator#advisoryUpdatedAt()};
      *                      an advisory without an entry gets the column default (the import time)
+     * @param updatedByById user of that newest audit row, see {@link DocumentValidator#advisoryUpdatedBy()};
+     *                      an advisory without an entry gets its owner, as the column is NOT NULL
      */
     public int insertAdvisories(List<JsonNode> docs, Map<String, Instant> createdAtById,
-                                Map<String, Instant> updatedAtById) throws SQLException {
+                                Map<String, Instant> updatedAtById, Map<String, String> updatedByById)
+            throws SQLException {
         String sql = """
                 INSERT INTO advisories
                     (id, workflow_state, owner, csaf, versioning_type, last_major_version, tmp_tracking_id,
-                     created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE(?::timestamptz, now()), COALESCE(?::timestamptz, now()))
+                     created_at, updated_at, updated_by)
+                VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE(?::timestamptz, now()), COALESCE(?::timestamptz, now()), ?)
                 """;
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
             int count = 0;
             for (JsonNode doc : docs) {
                 ps.setObject(1, uuid(doc));
                 ps.setString(2, text(doc, FieldMappings.Advisory.WORKFLOW_STATE));
-                ps.setString(3, text(doc, FieldMappings.Advisory.OWNER));
+                String owner = text(doc, FieldMappings.Advisory.OWNER);
+                ps.setString(3, owner);
                 ps.setString(4, csafText(doc));
                 ps.setString(5, text(doc, FieldMappings.Advisory.VERSIONING_TYPE));
                 ps.setString(6, text(doc, FieldMappings.Advisory.LAST_MAJOR_VERSION));
@@ -76,6 +80,7 @@ public class PostgresWriter {
                 String id = doc.path(FieldMappings.ID).asText();
                 ps.setTimestamp(8, timestampOrNull(createdAtById.get(id)));
                 ps.setTimestamp(9, timestampOrNull(updatedAtById.get(id)));
+                ps.setString(10, updatedByById.getOrDefault(id, owner));
                 ps.addBatch();
                 count++;
             }

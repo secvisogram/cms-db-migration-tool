@@ -1,7 +1,7 @@
--- Reference copy of csaf-cms-backend's V1__initial_schema.sql (branch feat/couchdb-to-postgres-migration,
--- PR #385, commit de48a25, synced 2026-11-30; the part below the blank line is the file unchanged). Test
--- fixture only: in a real run the target schema is owned by the backend's Flyway migrations. Re-sync from
--- the source of truth if it diverges.
+-- Reference copy of csaf-cms-backend's V1__initial_schema.sql (branch feat/couchdb-to-postgres-migration, on top of
+-- commit d3a8353 with the uncommitted new column advisories.updated_by, synced 2026-12-01; the part below the blank
+-- line is the file unchanged). Test fixture only: in a real run the target schema is owned by the backend's Flyway
+-- migrations. Re-sync from the source of truth once it is committed, and whenever it diverges.
 
 -- V1__initial_schema.sql
 -- Initial PostgreSQL schema for CSAF CMS Backend
@@ -114,6 +114,8 @@ CREATE TABLE advisories
     advisory_reference      UUID,
     created_at              TIMESTAMPTZ  NOT NULL DEFAULT now(),
     updated_at              TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    -- the user of the last write (the user of the newest audit trail entry)
+    updated_by              VARCHAR(255) NOT NULL,
     version                 BIGINT       NOT NULL DEFAULT 0
 );
 
