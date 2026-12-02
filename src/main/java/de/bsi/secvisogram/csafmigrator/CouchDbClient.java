@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.function.Consumer;
 
@@ -249,7 +250,7 @@ public class CouchDbClient {
                 JsonNode result = fetchOnce(request);
                 double seconds = (System.nanoTime() - startedAt) / 1e9;
                 if (seconds >= SLOW_REQUEST_SECONDS) {
-                    System.out.printf(java.util.Locale.ROOT, "  CouchDB is slow: one request took %.0f s.%n", seconds);
+                    System.out.printf(Locale.ROOT, "  CouchDB is slow: one request took %.0f s.%n", seconds);
                 }
                 return result;
             } catch (TransientFailure e) {
