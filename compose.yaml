@@ -61,10 +61,11 @@ services:
     # The image's entrypoint is "java -jar /app/migrator.jar"; these are its arguments.
     command:
       - --dry-run
-      - --skip-malformed
       - --couchdb-url=http://old-couchdb:5984/${CSAF_COUCHDB_DBNAME:-csaf}
       - --couchdb-user=${CSAF_COUCHDB_USER:-admin}
       - --couchdb-password=${CSAF_COUCHDB_PASSWORD:-admin}
+      # One optional extra argument from the .env file, see the comment at "db-migration".
+      - ${CSAF_MIGRATOR_OPTIONS:-}
     depends_on:
       old-couchdb:
         condition: service_healthy
@@ -77,7 +78,7 @@ services:
   # one that backend expects. Set CSAF_BACKEND_IMAGE if the backend's compose file uses another tag.
   # The real migration waits for it. Its output is not shown by "run": use "docker compose logs schema-init".
   schema-init:
-    image: ${CSAF_BACKEND_IMAGE:-ghcr.io/secvisogram/csaf-cms-backend:2.0.0-RC2}
+    image: ${CSAF_BACKEND_IMAGE:-ghcr.io/secvisogram/csaf-cms-backend:2.0.0}
     profiles: ["migrate"]
     restart: "no"
     # Lets "host.docker.internal" resolve on Linux too (Docker Desktop provides it already).
@@ -96,7 +97,9 @@ services:
       - --spring.task.scheduling.enabled=false
 
   # Step 2: the real migration into the target database (its schema is created by schema-init if needed).
-  # Extra options can be appended, e.g. "docker compose run --rm db-migration --skip-malformed".
+  # Extra options for both steps (several are fine, separated by spaces): set CSAF_MIGRATOR_OPTIONS in the .env file, e.g. CSAF_MIGRATOR_OPTIONS=--skip-malformed
+  # (load the valid documents and list the malformed ones instead of aborting). Do not type options after the service
+  # name on the command line: they replace the whole command, including the connection arguments.
   # Both steps accept "--page-size=N" (documents read from CouchDB per request, default 500).
   db-migration:
     image: ${CSAF_MIGRATOR_IMAGE:-ghcr.io/secvisogram/cms-db-migration-tool:1.1.0}
@@ -113,6 +116,7 @@ services:
       - --pg-url=jdbc:postgresql://${CSAF_DB_HOST:-host.docker.internal}:${CSAF_DB_PORT:-5432}/${CSAF_DB_NAME:?set CSAF_DB_NAME to the database name of the new backend}
       - --pg-user=${CSAF_DB_USER:?set CSAF_DB_USER to the PostgreSQL user of the new backend}
       - --pg-password=${CSAF_DB_PASSWORD:?set CSAF_DB_PASSWORD to the PostgreSQL password of the new backend}
+      - ${CSAF_MIGRATOR_OPTIONS:-}
     depends_on:
       old-couchdb:
         condition: service_healthy

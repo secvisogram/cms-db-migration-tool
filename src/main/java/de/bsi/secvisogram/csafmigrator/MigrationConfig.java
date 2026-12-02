@@ -1,6 +1,9 @@
 package de.bsi.secvisogram.csafmigrator;
 
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -90,7 +93,11 @@ public class MigrationConfig {
 
     public static MigrationConfig parse(String[] argv) {
         Map<String, String> args = new HashMap<>();
-        for (String arg : argv) {
+        for (String arg : splitOptions(argv)) {
+            // An unset optional compose variable (CSAF_MIGRATOR_OPTIONS) arrives as an empty argument.
+            if (arg.isBlank()) {
+                continue;
+            }
             if (arg.equals("--skip-malformed") || arg.equals("--dry-run") || arg.equals("--full-validation-read")
                     || arg.equals("--quiet")) {
                 args.put(arg.substring(2), "true");
@@ -103,6 +110,19 @@ public class MigrationConfig {
             args.put(arg.substring(2, eq), arg.substring(eq + 1));
         }
         return new MigrationConfig(args);
+    }
+
+    /**
+     * Docker Compose passes a variable such as CSAF_MIGRATOR_OPTIONS as ONE argument, so "--skip-malformed
+     * --page-size=100" arrives as a single string. Split at whitespace that is followed by "--"; whitespace inside
+     * a value (a password, say) stays untouched.
+     */
+    private static List<String> splitOptions(String[] argv) {
+        List<String> result = new ArrayList<>();
+        for (String arg : argv) {
+            result.addAll(Arrays.asList(arg.trim().split("\\s+(?=--)")));
+        }
+        return result;
     }
 
     private static int pageSize(Map<String, String> args) {
