@@ -23,6 +23,8 @@ name: csaf-cms-migration
 
 services:
   # Copies the old CouchDB data folder into a scratch volume. Re-running replaces the copy.
+  # "cp -a" keeps the owner of the files (on Linux your own user), so the copy is handed over to the
+  # CouchDB user (5984) afterwards; otherwise CouchDB answers "permission denied" on its files.
   old-couchdb-copy:
     image: busybox:1.37
     profiles: ["migrate"]
@@ -31,7 +33,7 @@ services:
       # Folder with the old CouchDB data (e.g. docker/data/cms-db of the old checkout).
       - "${CSAF_COUCHDB_DATA_DIR:?set CSAF_COUCHDB_DATA_DIR to the old CouchDB data folder}:/source:ro"
       - old-couchdb-data:/data
-    command: ["sh", "-c", "rm -rf /data/* /data/.[!.]* 2>/dev/null; cp -a /source/. /data/"]
+    command: ["sh", "-c", "rm -rf /data/* /data/.[!.]* 2>/dev/null; cp -a /source/. /data/ && chown -R 5984:5984 /data"]
 
   # Temporary CouchDB on the scratch copy. Not published to the host.
   old-couchdb:
