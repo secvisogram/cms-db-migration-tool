@@ -31,6 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * End-to-end verification: seeds a throwaway CouchDB container with one document of each of the
@@ -103,7 +104,7 @@ class MigrationIntegrationTest {
             try (Statement stmt = conn.createStatement();
                  ResultSet rs = stmt.executeQuery(
                          "SELECT advisory_id FROM advisory_versions WHERE id = '" + ADVISORY_VERSION_ID + "'")) {
-                assertEquals(true, rs.next());
+                assertTrue(rs.next());
                 assertEquals(ADVISORY_ID, rs.getString(1));
             }
 
@@ -111,7 +112,7 @@ class MigrationIntegrationTest {
             try (Statement stmt = conn.createStatement();
                  ResultSet rs = stmt.executeQuery(
                          "SELECT answer_to FROM comments WHERE id = '" + ANSWER_ID + "'")) {
-                assertEquals(true, rs.next());
+                assertTrue(rs.next());
                 assertEquals(COMMENT_ID, rs.getString(1));
             }
 
@@ -119,7 +120,7 @@ class MigrationIntegrationTest {
             try (Statement stmt = conn.createStatement();
                  ResultSet rs = stmt.executeQuery(
                          "SELECT answer_to FROM comments WHERE id = '" + COMMENT_ID + "'")) {
-                assertEquals(true, rs.next());
+                assertTrue(rs.next());
                 assertNull(rs.getString(1));
             }
 
@@ -127,7 +128,7 @@ class MigrationIntegrationTest {
             try (Statement stmt = conn.createStatement();
                  ResultSet rs = stmt.executeQuery(
                          "SELECT csaf_jsonb->'document'->'tracking'->>'id' FROM advisories WHERE id = '" + ADVISORY_ID + "'")) {
-                assertEquals(true, rs.next());
+                assertTrue(rs.next());
                 assertEquals("TEST-001", rs.getString(1));
             }
 
@@ -145,14 +146,14 @@ class MigrationIntegrationTest {
             assertEquals("2026-01-03", createdAtDate(conn, "comments", COMMENT_ID));
             assertNotEquals("2026-01-03", createdAtDate(conn, "comments", ANSWER_ID));
             // Without audit rows (this comment, and every advisory version) created_at is the import time.
-            assertEquals(true, createdRecently(conn, "comments", ANSWER_ID));
-            assertEquals(true, createdRecently(conn, "advisory_versions", ADVISORY_VERSION_ID));
+            assertTrue(createdRecently(conn, "comments", ANSWER_ID));
+            assertTrue(createdRecently(conn, "advisory_versions", ADVISORY_VERSION_ID));
 
             // Counter values carried over correctly.
             try (Statement stmt = conn.createStatement();
                  ResultSet rs = stmt.executeQuery(
                          "SELECT count FROM counters WHERE id = 'TMP_TRACKING_ID_COUNTER'")) {
-                assertEquals(true, rs.next());
+                assertTrue(rs.next());
                 assertEquals(5L, rs.getLong(1));
             }
         }
@@ -183,7 +184,7 @@ class MigrationIntegrationTest {
             try (Statement stmt = conn.createStatement();
                  ResultSet rs = stmt.executeQuery(
                          "SELECT answer_to FROM comments WHERE id = '" + ANSWER_ID + "'")) {
-                assertEquals(true, rs.next());
+                assertTrue(rs.next());
                 assertEquals(COMMENT_ID, rs.getString(1));
             }
         }
@@ -296,7 +297,7 @@ class MigrationIntegrationTest {
                     postgres.getPassword())) {
                 assertEquals("2026-03-05", createdAtDate(conn, "advisory_versions", v1));
                 assertEquals("2026-04-01", createdAtDate(conn, "advisory_versions", v2));
-                assertEquals(true, createdRecently(conn, "advisory_versions", v3));
+                assertTrue(createdRecently(conn, "advisory_versions", v3));
                 // the newest audit row of the advisory (2026-06-01) was written by "auditor", not by its owner "u"
                 assertEquals("auditor", textOf(conn, "advisories", "updated_by", advisory));
                 assertEquals("lonely-owner", textOf(conn, "advisories", "updated_by", lonely));
@@ -355,7 +356,7 @@ class MigrationIntegrationTest {
                      "SELECT tracking_id || '|' || document_title || '|' || "
                              + "coalesce(to_char(current_release_date AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'), 'null') "
                              + "FROM " + table + " WHERE id = '" + id + "'")) {
-            assertEquals(true, rs.next());
+            assertTrue(rs.next());
             return rs.getString(1);
         }
     }
@@ -364,7 +365,7 @@ class MigrationIntegrationTest {
         try (Statement stmt = conn.createStatement();
              ResultSet rs = stmt.executeQuery("SELECT created_at > now() - interval '10 minutes' FROM " + table
                      + " WHERE id = '" + id + "'")) {
-            assertEquals(true, rs.next());
+            assertTrue(rs.next());
             return rs.getBoolean(1);
         }
     }
@@ -376,7 +377,7 @@ class MigrationIntegrationTest {
     private static String textOf(Connection conn, String table, String column, String id) throws Exception {
         try (Statement stmt = conn.createStatement();
              ResultSet rs = stmt.executeQuery("SELECT " + column + " FROM " + table + " WHERE id = '" + id + "'")) {
-            assertEquals(true, rs.next());
+            assertTrue(rs.next());
             return rs.getString(1);
         }
     }
@@ -385,7 +386,7 @@ class MigrationIntegrationTest {
         try (Statement stmt = conn.createStatement();
              ResultSet rs = stmt.executeQuery(
                      "SELECT to_char(" + column + " AT TIME ZONE 'UTC', 'YYYY-MM-DD') FROM " + table + " WHERE id = '" + id + "'")) {
-            assertEquals(true, rs.next());
+            assertTrue(rs.next());
             return rs.getString(1);
         }
     }

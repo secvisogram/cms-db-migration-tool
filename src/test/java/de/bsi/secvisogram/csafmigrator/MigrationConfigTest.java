@@ -5,7 +5,9 @@ import org.junit.jupiter.api.Test;
 import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MigrationConfigTest {
 
@@ -32,15 +34,15 @@ class MigrationConfigTest {
     void anEmptyArgumentIsIgnored() {
         // An unset optional compose variable is passed on as an empty argument.
         assertEquals(500, MigrationConfig.parse(withArg("")).pageSize);
-        assertEquals(true, MigrationConfig.parse(withArg("--skip-malformed")).skipMalformed);
-        assertEquals(false, MigrationConfig.parse(withArg("")).skipMalformed);
+        assertTrue(MigrationConfig.parse(withArg("--skip-malformed")).skipMalformed);
+        assertFalse(MigrationConfig.parse(withArg("")).skipMalformed);
     }
 
     @Test
     void severalOptionsInOneArgumentAreSplit() {
         // Compose passes CSAF_MIGRATOR_OPTIONS as a single argument.
         MigrationConfig config = MigrationConfig.parse(withArg("--skip-malformed --page-size=100"));
-        assertEquals(true, config.skipMalformed);
+        assertTrue(config.skipMalformed);
         assertEquals(100, config.pageSize);
         // whitespace inside a value is kept
         String[] argv = {"--dry-run", "--couchdb-url=http://c:5984/db", "--couchdb-user=u", "--couchdb-password=a b"};
@@ -49,8 +51,8 @@ class MigrationConfigTest {
 
     @Test
     void progressLinesCanBeSwitchedOff() {
-        assertEquals(false, MigrationConfig.parse(DRY_RUN).quiet);
-        assertEquals(true, MigrationConfig.parse(withArg("--quiet")).quiet);
+        assertFalse(MigrationConfig.parse(DRY_RUN).quiet);
+        assertTrue(MigrationConfig.parse(withArg("--quiet")).quiet);
     }
 
     @Test
