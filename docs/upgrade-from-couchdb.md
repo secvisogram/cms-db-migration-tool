@@ -147,7 +147,7 @@ error.
    and source and inserted counts per type at the end. Any mismatch or error gives
    a non-zero exit code: do not continue, investigate first. It can be repeated
    safely; each run replaces the contents of the new database. Extra options, for
-   example `--skip-malformed`, is set in the migration `.env` as
+   example `--skip-malformed`, are set in the migration `.env` as
    `CSAF_MIGRATOR_OPTIONS=--skip-malformed`; both steps read it. Options typed after
    the service name replace the whole command and do not work.
 
@@ -200,7 +200,7 @@ opens them, so never point it at your only backup), then follow the
 | `service "schema-init" didn't complete successfully` | The schema could not be created. Read why with `docker compose logs schema-init`. `FATAL: password authentication failed`: wrong `CSAF_DB_USER` or `CSAF_DB_PASSWORD`, or another PostgreSQL answers on that port. `Unable to obtain connection from database: The connection attempt failed`: PostgreSQL is not running or not reachable, or `CSAF_DB_HOST` or `CSAF_DB_PORT` is wrong. A typical mistake is `CSAF_DB_HOST=cms-db`, copied from the backend's `docker/.env`: in the migration `.env` it must be `host.docker.internal`. `Migration checksum mismatch for migration version 1` or `Found non-empty schema(s) "public" but no schema history table`: the database was not created by this backend release's Flyway migration (for example by an older version of it). Use a fresh, empty database, see the next row. The migration does not start in any of these cases. |
 | Backend fails at startup with a Flyway checksum or "non-empty schema" error | The database was not created by this backend's Flyway migrations. A frequent reason is that the image of `schema-init` (default or `CSAF_BACKEND_IMAGE` in the migration `.env`) is not the image of `backend-cms` in the backend compose file (for example an older pre-release tag): the schema was then created by the other image, and the checksums differ (`Applied to database` against `Resolved locally`). Compare `docker compose config \| grep image` in both folders; the two images must be identical. Fix the value, then use a fresh, empty database (remove the `cms-db-data` volume of the new stack only, **not** the Keycloak volume), run the migration again and start the stack. The same applies to a database that an earlier pre-release (`2.0.0-RC1`) created: its schema differs from the one of `2.0.0`, so it must be recreated too. |
 | Backend log shows connection attempts to CouchDB (`:5984`) | The old backend image is still in use. Check the image tag and rebuild or pull. |
-| The tool runs out of memory | Documents are streamed, so memory depends on the document count, not their size. Use a smaller page size, for example `--page-size=100`, or raise the heap with `-e JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=85`. |
+| The tool runs out of memory | Documents are streamed, so memory depends on the document count, not their size. Use a smaller page size, for example `CSAF_MIGRATOR_OPTIONS=--page-size=100` in the migration `.env`, or raise the heap with `-e JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=85`. |
 
 ## 5 What changes for users
 

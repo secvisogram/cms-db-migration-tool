@@ -57,7 +57,7 @@ docker run --rm ghcr.io/secvisogram/cms-db-migration-tool --dry-run \
 | `--couchdb-url`, `--couchdb-user`, `--couchdb-password` | Source CouchDB database |
 | `--pg-url`, `--pg-user`, `--pg-password` | Target PostgreSQL database (not needed with `--dry-run`) |
 | `--dry-run` | Read CouchDB and run all validation, never touch PostgreSQL. **Run this first.** |
-| `--skip-malformed` | Load the valid documents and list the malformed ones instead of aborting |
+| `--skip-malformed` | Load the valid documents and list the malformed ones instead of aborting. With the compose file set `CSAF_MIGRATOR_OPTIONS=--skip-malformed` in the `.env` file (several options are separated by spaces). |
 | `--page-size=N` | Documents read from CouchDB per request (default 500). Lower it for large documents if memory is tight. |
 | `--full-validation-read` | Validate by reading the whole documents instead of a small projection of the required fields (much slower on large advisories; only for comparison) |
 | `--quiet` | Leave out the progress lines printed every 15 seconds during the long steps (the phase and result lines stay) |
@@ -84,10 +84,14 @@ All seven document types of the old database: `Advisory`, `AdvisoryVersion`, `Co
 - CouchDB `_rev` is dropped; the PostgreSQL `version` column starts at 0.
 - `created_at` of advisories and comments is taken from their earliest audit-trail row. The old
   documents' own `createdAt` field is not used: it is missing on advisories that were edited at least
-  once. Entities without audit rows, and all advisory versions, get the import time.
+  once. Entities without audit rows get the import time.
+- `created_at` of advisory versions is the time the version was published: the `Published` workflow audit
+  row of that advisory and document version, else the `current_release_date` of the version, else the
+  import time.
 - `updated_at` of advisories is taken from their latest audit-trail row (document and workflow audits),
   as every change of an advisory, a workflow state change included, leaves one. Without audit rows it is
   the import time.
+- `updated_by` of advisories is the user of that same audit row, or the owner if there is none.
 - The field mapping lives in `src/main/java/.../mapping/FieldMappings.java`.
 
 ## Validation
@@ -107,7 +111,7 @@ offending `_id` listed.
   a small projection of every document once to validate, then fetches each accepted document once by
   id, so CouchDB must not change during the run.
 - Load tested with 481,746 documents (30,109 real Red Hat CSAF advisories plus generated versions, comments
-  and audit rows): about 22 minutes, see [loadtest/README.md](loadtest/README.md).
+  and audit rows): about 19 minutes, see [loadtest/README.md](loadtest/README.md).
 
 ## Development
 

@@ -222,7 +222,7 @@ the new system after the migration are not transferred back.
 | `Migration failed: CouchDB request failed after 4 attempts: status 500 …` | The copy does not contain the CouchDB files, so CouchDB started on an empty data folder. Check that you copied the right folder (the one CouchDB uses as `/opt/couchdb/data`, for the standard setup `docker/data/cms-db`). |
 | `Migration failed: CouchDB request failed with status 401 … "Name or password is incorrect."` | Wrong CouchDB user or password (those of the old installation). |
 | `Read 0 documents` | The database exists but is empty. Check that you copied the right data folder. |
-| Duplicate tracking IDs, malformed documents, `--skip-malformed` | See the [troubleshooting table](upgrade-from-couchdb.md#4-troubleshooting) of the main guide. |
+| Duplicate tracking IDs, malformed documents | See the [troubleshooting table](upgrade-from-couchdb.md#4-troubleshooting) of the main guide. Here the tool is started by hand, so add `--skip-malformed` to its arguments instead of setting `CSAF_MIGRATOR_OPTIONS`. |
 
 Note that the passwords on the command line are visible in the process list and in
 your shell history.
