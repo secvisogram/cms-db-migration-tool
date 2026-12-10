@@ -21,14 +21,15 @@ Two compose files are involved. This guide always calls them by these names:
 Both are used as plain `docker compose ...`, so check which folder you are in.
 
 Your old data is only read, never changed: it is copied first and a temporary
-CouchDB runs on the copy. Plan some downtime, because changes made after step 1 are
-not migrated.
+CouchDB runs on the copy. Plan some downtime: the migration works on a snapshot, so
+changes made in the old system after the copy are not migrated. Keep the old system
+stopped until the new one is live.
 
 ## 1 What you need
 
 | Item | Notes |
 |---|---|
-| Downtime window | The old backend must be stopped while the data is copied. For typical data sizes the migration itself takes seconds to minutes (a load test with 481,746 documents took about 19 minutes). |
+| Downtime window | From stopping the old backend until the new stack is live. The old system must stay stopped for the whole time, otherwise changes made there are lost. The migration itself takes seconds to minutes for typical data sizes (a load test with 481,746 documents took about 19 minutes). |
 | This repository | Only the migration compose file ([`compose.yaml`](../compose.yaml)) and [`.env.example`](../.env.example) are needed. Clone it, or download the two files into a new, empty folder (not the backend's folder). Below, this folder is called "this repository's folder". |
 | Docker | The new backend stack (backend compose file) runs PostgreSQL. The migration compose file starts a temporary CouchDB on a copy of your old data and runs the tool as a container (`ghcr.io/secvisogram/cms-db-migration-tool:1.1.1`). No Java needed. |
 | Disk space | A temporary second copy of the old CouchDB data, plus the new PostgreSQL volume. |

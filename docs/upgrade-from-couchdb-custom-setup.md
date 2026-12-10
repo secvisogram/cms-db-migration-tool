@@ -15,7 +15,8 @@ table are in the [main guide](upgrade-from-couchdb.md); they apply here too.
 
 Releases **1.1.x and older** store data in CouchDB, newer ones in PostgreSQL. The
 migration tool only *reads* CouchDB and writes into an empty PostgreSQL database.
-Plan some downtime: changes made after step 1 are not migrated.
+Plan some downtime: the migration works on a snapshot, so changes made in the old system
+after the copy are not migrated. Keep the old system stopped until the new one is live.
 
 ## 1 Prepare (the same for both variants)
 
